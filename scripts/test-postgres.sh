@@ -192,6 +192,8 @@ SQL
         migration_input=$migration
         if test "$db" = "$db_b" && test "$(basename "$migration")" = "004_assigned_enquiry_read.sql"; then
             migration_input="$repo/db/tests/assigned_read_upgrade.sql"
+        elif test "$db" = "$db_b" && test "$(basename "$migration")" = "005_enquiry_intake_read.sql"; then
+            migration_input="$repo/db/tests/intake_read_upgrade.sql"
         fi
         psql_admin -d "$db" -v owner_role="$owner_role" -v runtime_role="$runtime_role" \
             -v writer_role="$writer_role" -v lock_role="$lock_role" \

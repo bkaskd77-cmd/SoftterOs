@@ -97,9 +97,51 @@ no persistent business writes or success-event or receipt writes.
 
 The approved slice uses synthetic identities and entitlements in the disposable
 PostgreSQL harness. The forward migration only permits the new entitlement value.
-It assigns that authority to no membership. Unassigned intake reads, persistent
-qualification, production identity and entitlement administration, HTTP and UI
+It assigns that authority to no membership. Persistent qualification,
+production identity and entitlement administration, HTTP and UI
 remain separate work.
+
+### Intake queue read
+
+The internal `IntakeReader.ListIntake` requires the independent
+`enquiries.intake.read` effective-membership entitlement, fresh request-bound
+authenticated human attestation, and a current active, unrevoked actor-bound
+membership in the explicit active owning organization. Membership validity
+includes its start and excludes its end; entitlement deletion revokes access.
+Its explicit resource scope is all `New`, unassigned enquiries in that organization,
+regardless of creator. No per-enquiry grant, assignment or collaboration permits
+or further restricts this bounded intake visibility. Other capabilities,
+administration and identifier possession do not substitute for intake authority.
+
+Return only enquiry ID, state/version, destination, traveller count and optional
+calendar travel dates. Contacts, attribution, history, grants, receipts and
+fingerprints are excluded from the query and result. There is no detail operation,
+search/filter, export or count. Limit zero means 25; otherwise accept 1–100.
+An empty cursor starts the list; a nonempty cursor must be a valid identifier.
+Use ascending enquiry-ID C ordering, an exclusive cursor boundary and at most
+limit+1 rows. Only a lookahead row enables continuation, using the last included
+ID, never the lookahead ID. A cursor is an untrusted sorting boundary, not a
+resource lookup, existence check or authority; nonexistent/foreign IDs confer
+nothing and remain boundaries within the authorized organization.
+
+One scoped transaction obtains shared actor then organization fences, fresh
+attestation and current membership/entitlement facts before the page query. A
+single narrow statement selects the tenant's `New`, unassigned rows under RLS,
+without enquiry-row locks. Recheck expiry with fresh database time after decoding
+and release the page only after successful transaction completion. Authorized
+empty pages succeed; authority denial uses the safe unavailable result. Storage,
+decoding, cancellation and completion failures use sanitized operational errors;
+every failure returns no items or continuation, including late iteration errors.
+There are no business, event or receipt writes.
+
+The page reflects one statement snapshot, not a chronological or frozen queue.
+A concurrent claim can make a displayed item stale. Later pages use fresh
+snapshots; new IDs behind the cursor require refreshing the list. Starting review
+still requires its independent entitlement, exactly one eligible scoped grant and
+current New/v1/unassigned checks. Intake never grants review or assigned-read
+authority. Existing synthetic tests explicitly provision review grants through
+their fenced writer; runnable demo provisioning, production identity/entitlement
+administration, HTTP and UI remain separate work.
 
 ## Itinerary lifecycle and versions
 

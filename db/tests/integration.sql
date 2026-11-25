@@ -96,6 +96,7 @@ INSERT INTO softteros_access.memberships VALUES ('org-1','member-3','actor-2',tr
 INSERT INTO softteros_access.membership_enquiry_capabilities
  SELECT 'org-1','member-3',cap FROM unnest(ARRAY['enquiries.create','enquiries.review','enquiries.qualify']) cap;
 INSERT INTO softteros_access.membership_enquiry_capabilities VALUES ('org-1','member-3','enquiries.read');
+INSERT INTO softteros_access.membership_enquiry_capabilities VALUES ('org-1','member-3','enquiries.intake.read');
 SELECT pg_temp.expect_error($q$INSERT INTO softteros_access.membership_enquiry_capabilities
  VALUES ('org-1','member-3','enquiries.unsupported')$q$,'23514','unsupported entitlement',
  'membership_enquiry_capabilities_capability_check');

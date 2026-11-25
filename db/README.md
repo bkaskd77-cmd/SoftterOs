@@ -123,6 +123,11 @@ Step 2A adds a separate [Go connection/transaction boundary](../internal/platfor
 - `migrations/004_assigned_enquiry_read.sql`: extend the effective entitlement
   allowlist for the [assigned read](../docs/ENQUIRY_TO_DRAFT_ITINERARY_WORKFLOW.md#assigned-enquiry-read).
   It adds no grants, data, RLS policies or privileges.
+- `migrations/005_enquiry_intake_read.sql`: allow the independent `enquiries.intake.read`
+  entitlement for the [intake queue](../docs/ENQUIRY_TO_DRAFT_ITINERARY_WORKFLOW.md#intake-queue-read),
+  without automatic grants, indexes, RLS or privilege changes.
+- `tests/intake_read_upgrade.sql`: verify upgrade from 001–004 preserves existing
+  entitlements and security settings; explicitly test the new and unsupported values.
 - `tests/integration.sql`: synthetic fixtures and invoker-rights assertions.
   Temporary fixture helpers are test-only and disappear with the connection.
 - `tests/commit_denials.sql`: separate connections prove missing events,
@@ -133,7 +138,8 @@ Each migration is transactional. Migrations 001 through 003 establish the
 baseline in a fresh schema. The SQL harness tests fresh application and a
 disposable upgrade from that baseline, including exact preservation of existing
 entitlements, capability-table privileges and RLS, and rejection of unsupported
-capabilities. There is no
+capabilities. Migration 005 is also tested fresh and as an upgrade from 001–004.
+There is no
 `IF NOT EXISTS` repair/overwrite route. The owner role owns schemas/tables and
 has an explicit migration RLS policy; it remains privileged. Runtime gets tenant
 reads, enquiry/event/receipt inserts, and only transition/completion column

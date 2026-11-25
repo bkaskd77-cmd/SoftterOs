@@ -28,6 +28,41 @@ Preserve the modular monolith: the enquiry domain owns business invariants; plat
 
 Administrative status, possession of an ID, assignment alone, another membership, or the other capability supplies no authority. Skipping, repeating, cross-tenant transitions, reassignment, supervisor override, delegation, bulk operations, and AI-driven transitions remain denied. Qualification criteria and travel-date actionability are not newly defined here. Creation currently checks authenticated identity without the transition-specific `Human` test; storage must not silently change that policy or authorize an AI caller.
 
+### Approved internal intake queue
+
+`IntakeReader.ListIntake(ctx, ReadRequest, IntakePageRequest)` implements only the
+[approved intake visibility and pagination policy](ENQUIRY_TO_DRAFT_ITINERARY_WORKFLOW.md#intake-queue-read).
+The current effective `enquiries.intake.read` membership row authorizes all and
+only the owning active organization's New/unassigned summaries. It grants no
+workflow action or assigned read. Migration 005 only extends the entitlement
+allowlist; no membership receives it automatically and no historical migration,
+index, RLS policy or privilege changes.
+
+Reuse bounded READ COMMITTED `WithTx`, transaction-local scope, shared actor then
+organization fences, post-fence `ReadIdentity` attestation/current membership
+facts, and fresh preflight/final database-time checks. Identity/policy writers
+must continue to obey the exclusive-fence protocol. No facts become reusable
+authority and no acknowledgement of a future delivery-time authorization is made.
+
+One parameterized page statement selects only summary fields and internal owner
+validation, using tenant/New/unassigned predicates, RLS, C-order comparison and
+sorting, and limit+1. The existing tenant/ID primary key supplies ordering. It
+does not take enquiry-row locks or combine row versions from multiple statements.
+The cursor is never looked up. All selected rows, including lookahead, are checked;
+iteration/decoding failures discard the complete page. Calendar dates stay calendar
+values, including historical dates. Only confirmed transaction completion releases
+the result. No business/event/receipt writes, retries or additional recovery path.
+
+Concurrent claims may make returned summaries stale after the statement snapshot;
+each subsequent page gets a new snapshot. New IDs before the cursor need a fresh
+traversal. Final expiry failure returns no page, including when the query was empty.
+Focused synthetic tests cover scope/field limits, pagination, both revocation
+orderings, expiry/cancellation, late row failures and concurrent claims. Existing
+test-only review-grant provisioning supports the creation/intake/review/read test;
+it is not runnable demo tooling or production permission administration. Production
+identity integration, upstream entitlement derivation, HTTP/UI and deployment
+remain deferred. The recorded full-race validation incident below remains open.
+
 ## Proposed relational model
 
 Names below are logical names, not migration DDL. Use separate identity/access and enquiry storage namespaces owned by the corresponding modules. The application may coordinate them in one database transaction without turning authorization into a business-data repository.
