@@ -1,4 +1,4 @@
-// softteros-demo exposes only synthetic intake reads, never provisioning.
+// softteros-demo exposes bounded synthetic enquiry operations, never provisioning.
 package main
 
 import (
@@ -56,7 +56,16 @@ func run() error {
 	if err != nil {
 		return demo.ErrConfiguration
 	}
-	handler, err := demo.NewHTTPHandler(sessions, reader, c.StaticDir, func(category, id string) { log.Printf("demo category=%s request=%s", category, id) })
+	key, err := demo.ReadCreationKey(c.CreationKeyFile)
+	if err != nil {
+		return err
+	}
+	creator, err := enquirypg.NewFirstCreator(db, sessions, key, demo.NewCreationID)
+	clear(key)
+	if err != nil {
+		return demo.ErrConfiguration
+	}
+	handler, err := demo.NewHTTPHandler(sessions, reader, creator, c.StaticDir, func(category, id string) { log.Printf("demo category=%s request=%s", category, id) })
 	if err != nil {
 		return err
 	}

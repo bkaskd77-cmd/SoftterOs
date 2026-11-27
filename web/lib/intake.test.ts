@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createQueueController, decodePage, decodeSession, loadSession, readPage, ReadError, type Page, type QueueState, type Session } from "./intake.ts";
 
 const item = { enquiry_id: "ENQ-01001", state: "New", version: 1, destination: "Tromsø", traveller_count: 2, travel_start: "2025-06-01", travel_end: "2025-06-08" };
-const session: Session = { csrf_token: "a".repeat(43), scopes: [{ organization_id: "org-a", membership_id: "member-a", label: "A" }, { organization_id: "org-b", membership_id: "member-b", label: "B" }] };
+const session: Session = { csrf_token: "a".repeat(43), operation_owner: "a".repeat(64), scopes: [{ organization_id: "org-a", membership_id: "member-a", label: "A" }, { organization_id: "org-b", membership_id: "member-b", label: "B" }] };
 
 test("minimal projection and historical/calendar boundary values", () => {
   assert.deepEqual(decodePage({ items: [item], next_after_enquiry_id: "ENQ-01001" }, 1, ""), { items: [item], next_after_enquiry_id: "ENQ-01001" });

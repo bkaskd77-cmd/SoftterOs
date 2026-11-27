@@ -30,6 +30,7 @@ type IntakeLister interface {
 type HTTPHandler struct {
 	sessions   *Sessions
 	lister     IntakeLister
+	creator    CreationOperations
 	assets     map[string]asset
 	csp        string
 	diagnostic func(string, string)
@@ -40,8 +41,9 @@ type asset struct {
 	kind string
 }
 type sessionView struct {
-	Scopes    []Choice `json:"scopes"`
-	CSRFToken string   `json:"csrf_token"`
+	Scopes         []Choice `json:"scopes"`
+	CSRFToken      string   `json:"csrf_token"`
+	OperationOwner string   `json:"operation_owner"`
 }
 type itemView struct {
 	EnquiryID      string  `json:"enquiry_id"`
@@ -59,11 +61,11 @@ type pageView struct {
 
 // Static assets are read only from the explicit export, bounded and detached at
 // startup. No directory listing, repository fallback, symlink or arbitrary path.
-func NewHTTPHandler(s *Sessions, lister IntakeLister, staticDir string, diagnostic func(string, string)) (*HTTPHandler, error) {
-	if s == nil || lister == nil || !filepath.IsAbs(staticDir) {
+func NewHTTPHandler(s *Sessions, lister IntakeLister, creator CreationOperations, staticDir string, diagnostic func(string, string)) (*HTTPHandler, error) {
+	if s == nil || lister == nil || creator == nil || !filepath.IsAbs(staticDir) {
 		return nil, ErrConfiguration
 	}
-	h := &HTTPHandler{sessions: s, lister: lister, assets: map[string]asset{}, diagnostic: diagnostic, capacity: make(chan struct{}, 16)}
+	h := &HTTPHandler{sessions: s, lister: lister, creator: creator, assets: map[string]asset{}, diagnostic: diagnostic, capacity: make(chan struct{}, 16)}
 	inline := regexp.MustCompile(`(?s)<script\b[^>]*>(.*?)</script>`)
 	hashes := map[string]bool{}
 	total := 0
@@ -158,7 +160,14 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case h.capacity <- struct{}{}:
 		defer func() { <-h.capacity }()
 	default:
-		h.failure(w, 503, "intake_failed", "")
+		code := "intake_failed"
+		if r.URL.Path == "/api/enquiries" {
+			code = "creation_failed"
+		}
+		if r.URL.Path == "/api/enquiries/creation-outcome" {
+			code = "recovery_failed"
+		}
+		h.failure(w, 503, code, "") // No application operation was invoked.
 		return
 	}
 	switch r.URL.Path {
@@ -166,6 +175,8 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.session(w, r)
 	case "/api/enquiries/intake":
 		h.intake(w, r)
+	case "/api/enquiries", "/api/enquiries/creation-outcome":
+		h.creation(w, r)
 	default:
 		h.failure(w, 404, "not_found", "")
 	}
@@ -233,7 +244,7 @@ func (h *HTTPHandler) session(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, 405, "method_not_allowed", "")
 		return
 	}
-	h.json(w, 200, sessionView{Scopes: h.sessions.profiles[v.profile].Scopes, CSRFToken: v.csrf})
+	h.json(w, 200, sessionView{Scopes: h.sessions.profiles[v.profile].Scopes, CSRFToken: v.csrf, OperationOwner: h.sessions.operationOwners[v.profile]})
 }
 
 func parsePage(r *http.Request) (string, string, application.IntakePageRequest, error) {

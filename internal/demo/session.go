@@ -52,16 +52,39 @@ type Bootstrap struct {
 
 // Config is a private run file. Never serialize it to HTTP or diagnostics.
 type Config struct {
-	Synthetic   bool        `json:"synthetic"`
-	RunID       string      `json:"run_id"`
-	Origin      string      `json:"origin"`
-	Socket      string      `json:"socket"`
-	Port        uint16      `json:"port"`
-	Database    string      `json:"database"`
-	RuntimeUser string      `json:"runtime_user"`
-	StaticDir   string      `json:"static_dir"`
-	Profiles    []Profile   `json:"profiles"`
-	Bootstraps  []Bootstrap `json:"bootstraps"`
+	Synthetic       bool        `json:"synthetic"`
+	RunID           string      `json:"run_id"`
+	Origin          string      `json:"origin"`
+	Socket          string      `json:"socket"`
+	Port            uint16      `json:"port"`
+	Database        string      `json:"database"`
+	RuntimeUser     string      `json:"runtime_user"`
+	StaticDir       string      `json:"static_dir"`
+	CreationKeyFile string      `json:"creation_key_file"`
+	Profiles        []Profile   `json:"profiles"`
+	Bootstraps      []Bootstrap `json:"bootstraps"`
+}
+
+// ReadCreationKey reads the explicitly provisioned run key; there is no fallback.
+func ReadCreationKey(path string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil || !filepath.IsAbs(path) || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() != 32 {
+		return nil, ErrConfiguration
+	}
+	key, err := os.ReadFile(path)
+	if err != nil || len(key) != 32 {
+		return nil, ErrConfiguration
+	}
+	return key, nil
+}
+
+// NewCreationID is a local, concurrency-safe synthetic ID source, not a key source.
+func NewCreationID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", ErrConfiguration
+	}
+	return "demo_" + hex.EncodeToString(id[:]), nil
 }
 
 func ReadConfig(path string) (Config, error) {
@@ -168,12 +191,13 @@ type requestBinding struct {
 type bindingKey struct{}
 
 type Sessions struct {
-	mu           sync.Mutex
-	profiles     map[string]Profile
-	bootstrap    map[[32]byte]Bootstrap
-	active       map[[32]byte]session
-	now          func() time.Time
-	origin, host string
+	mu              sync.Mutex
+	profiles        map[string]Profile
+	bootstrap       map[[32]byte]Bootstrap
+	active          map[[32]byte]session
+	operationOwners map[string]string
+	now             func() time.Time
+	origin, host    string
 }
 
 func NewSessions(c Config) (*Sessions, error) {
@@ -182,6 +206,10 @@ func NewSessions(c Config) (*Sessions, error) {
 		return nil, ErrConfiguration
 	}
 	s := &Sessions{profiles: map[string]Profile{}, bootstrap: map[[32]byte]Bootstrap{}, active: map[[32]byte]session{}, now: time.Now, origin: c.Origin, host: host}
+	if run, err := hex.DecodeString(c.RunID); err != nil || len(run) != 16 {
+		return nil, ErrConfiguration
+	}
+	s.operationOwners = map[string]string{}
 	for _, p := range c.Profiles {
 		if !validID(p.Name) || !validID(p.ActorID) || len(p.Scopes) < 1 || len(p.Scopes) > 8 {
 			return nil, ErrConfiguration
@@ -199,6 +227,10 @@ func NewSessions(c Config) (*Sessions, error) {
 		}
 		p.Scopes = append([]Choice(nil), p.Scopes...)
 		s.profiles[p.Name] = p
+		// Public journal partition, not a credential or permission. Stable across
+		// sessions for this run/actor, never an input to business authorization.
+		sum := sha256.Sum256([]byte("softteros.demo.operation-owner.v1/" + c.RunID + "/" + p.ActorID))
+		s.operationOwners[p.Name] = hex.EncodeToString(sum[:])
 	}
 	now := s.now()
 	for _, b := range c.Bootstraps {
@@ -308,4 +340,14 @@ func (s *Sessions) CurrentEnquiryRead(ctx context.Context, request enquirypg.Rea
 		return enquirypg.ReadAttestation{}, ErrSession
 	}
 	return enquirypg.ReadAttestation{Actor: authz.Actor{ID: request.ActorID, Authenticated: true, Human: true}, RequestID: request.RequestID}, nil
+}
+
+// FirstCreator calls this after fencing. Share only the request/session identity
+// check; current enquiries.create authority remains inside its transaction.
+func (s *Sessions) CurrentCreation(ctx context.Context, request enquirypg.CreationIdentityRequest) (enquirypg.CreationAttestation, error) {
+	attestation, err := s.CurrentEnquiryRead(ctx, enquirypg.ReadIdentityRequest{ActorID: request.ActorID, RequestID: request.RequestID})
+	if err != nil {
+		return enquirypg.CreationAttestation{}, err
+	}
+	return enquirypg.CreationAttestation{Actor: attestation.Actor, RequestID: attestation.RequestID}, nil
 }

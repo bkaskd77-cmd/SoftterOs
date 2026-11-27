@@ -228,6 +228,18 @@ class Run:
         self.command("build-server", [GO, "build", "-o", self.root / "server", "./cmd/softteros-demo"], timeout=120)
 
     def configure(self):
+        # Provision once per isolated run, never per request or reconfiguration.
+        # Private key file is destroyed with the positively identified run root.
+        key_path = self.root / "creation.key"
+        if not hasattr(self, "creation_key_ready"):
+            with key_path.open("xb") as key_file:
+                key_file.write(secrets.token_bytes(32))
+            key_path.chmod(0o600)
+            self.creation_key_ready = True
+        key_info = key_path.lstat()
+        check(stat.S_ISREG(key_info.st_mode) and key_info.st_uid == os.getuid()
+              and stat.S_IMODE(key_info.st_mode) == 0o600 and key_info.st_size == 32,
+              "private creation key unavailable")
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
         profiles = [
@@ -235,12 +247,15 @@ class Run:
                 {"organization_id": org, "membership_id": member, "label": label}
                 for org, member, label in [("meridian", "alex-meridian", "Meridian Travel Studio"),
                     ("northline", "alex-northline", "Northline Journeys"), ("empty", "alex-empty", "Empty demo organization"),
-                    ("meridian", "alex-denied", "Meridian — no intake permission"), ("meridian", "alex-expired", "Meridian — expired membership")]]},
-            {"name": "blair", "actor_id": "demo-blair", "scopes": [{"organization_id": "northline", "membership_id": "blair-northline", "label": "Northline Journeys"}]}]
+                    ("meridian", "alex-denied", "Meridian — no intake permission"), ("meridian", "alex-expired", "Meridian — expired membership"),
+                    ("capture", "alex-create", "Capture demo — creation only"), ("capture", "alex-both", "Capture demo — creation and intake"),
+                    ("capture", "alex-create-expired", "Capture demo — expired creation membership")]]},
+            {"name": "blair", "actor_id": "demo-blair", "scopes": [{"organization_id": "northline", "membership_id": "blair-northline", "label": "Northline Journeys"},
+                {"organization_id": "capture-other", "membership_id": "blair-create", "label": "Other capture demo — creation only"}]}]
         expiry = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 240))
         self.config = {"synthetic": True, "run_id": self.run_id, "origin": "http://127.0.0.1:" + str(port),
             "socket": str(self.socket), "port": 5432, "database": self.database, "runtime_user": self.roles["runtime"],
-            "static_dir": str(REPO / "web/out"), "profiles": profiles,
+            "static_dir": str(REPO / "web/out"), "creation_key_file": str(key_path), "profiles": profiles,
             "bootstraps": [{"profile": p["name"], "token": secrets.token_urlsafe(32), "expires_at": expiry} for p in profiles]}
         write_json(self.root / "runtime.json", self.config)
         # The credential is never printed or placed in a query string/log.
@@ -305,7 +320,20 @@ class Run:
         check(status == 403 and set(json.loads(body)) == {"error", "request_id"}, "live denied response failed")
         for route in ("/api/provision", "/AGENTS.md", "/.env"):
             check(http(route)[0] == 404, "unapproved HTTP surface")
-        write_json(self.evidence / "http-smoke.json", {"static_export": "PASS", "bootstrap": "PASS", "intake": "PASS", "denial": "PASS", "forbidden_routes": "PASS", "browser": "UNVERIFIED"})
+        command = {"organization_id": "capture", "membership_id": "alex-create", "request_key": "smoke_" + secrets.token_hex(16),
+            "input": {"contact_name": "Synthetic HTTP traveller", "contact_email": "synthetic@example.test", "destination": "Bergen",
+                      "traveller_count": 2, "travel_start": "2025-01-01", "travel_end": "2025-01-08"}}
+        status, headers, body = http("/api/enquiries", "POST", command, cookie, csrf)
+        created = json.loads(body)
+        check(status == 201 and headers.get("Cache-Control") == "no-store", "live creation failed")
+        status, _, body = http("/api/enquiries/creation-outcome", "POST", command, cookie, csrf)
+        recovered = json.loads(body)
+        check(status == 200 and recovered["acknowledgement"] == created["acknowledgement"]
+              and recovered["request_id"] != created["request_id"], "live recovery failed")
+        check(http("/api/enquiries/intake?organization_id=capture&membership_id=alex-create", cookie=cookie, csrf=csrf)[0] == 403,
+              "creation incorrectly implied intake")
+        write_json(self.evidence / "http-smoke.json", {"static_export": "PASS", "bootstrap": "PASS", "intake": "PASS", "denial": "PASS", "forbidden_routes": "PASS",
+            "creation": "PASS", "recovery": "PASS", "independent_permissions": "PASS", "browser": "UNVERIFIED"})
         print("PASS real loopback HTTP smoke (no browser)", flush=True)
 
     def stop_http(self):

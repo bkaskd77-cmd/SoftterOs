@@ -18,7 +18,7 @@ func testConfig(t *testing.T) Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return Config{Synthetic: true, Origin: "http://127.0.0.1:8080", Profiles: []Profile{
+	return Config{Synthetic: true, RunID: strings.Repeat("a", 32), Origin: "http://127.0.0.1:8080", Profiles: []Profile{
 		{Name: "alex", ActorID: "actor-alex", Scopes: []Choice{{"org-a", "member-a", "Organization A"}, {"org-b", "member-b", "Organization B"}}},
 		{Name: "blair", ActorID: "actor-blair", Scopes: []Choice{{"org-b", "member-blair", "Organization B"}}},
 	}, Bootstraps: []Bootstrap{{Token: key, Profile: "alex", ExpiresAt: time.Now().Add(4 * time.Minute)}}}
@@ -150,5 +150,48 @@ func TestDemoDatabaseConfiguration(t *testing.T) {
 	c.RuntimeUser = "bkask"
 	if _, err := c.DatabaseConfig(); err == nil {
 		t.Fatal("administrator config accepted")
+	}
+}
+
+func TestDemoCreationKeyAndJournalOwner(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "creation.key")
+	for _, size := range []int{0, 31, 33} {
+		if err := os.WriteFile(path, make([]byte, size), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ReadCreationKey(path); err == nil {
+			t.Fatal("invalid key accepted")
+		}
+	}
+	key := []byte(strings.Repeat("k", 32)) // Public unit-test key only.
+	if os.WriteFile(path, key, 0600) != nil {
+		t.Fatal("fixture")
+	}
+	got, err := ReadCreationKey(path)
+	if err != nil || string(got) != string(key) {
+		t.Fatal("explicit key not preserved")
+	}
+	if os.Chmod(path, 0644) != nil {
+		t.Fatal("fixture")
+	}
+	if _, err = ReadCreationKey(path); err == nil {
+		t.Fatal("public key file")
+	}
+	c := testConfig(t)
+	s, _ := NewSessions(c)
+	again, _ := NewSessions(c)
+	if s.operationOwners["alex"] != again.operationOwners["alex"] || s.operationOwners["alex"] == s.operationOwners["blair"] {
+		t.Fatal("owner stability/isolation")
+	}
+	c.RunID = strings.Repeat("b", 32)
+	other, _ := NewSessions(c)
+	if s.operationOwners["alex"] == other.operationOwners["alex"] {
+		t.Fatal("owner reused in new run")
+	}
+	for _, run := range []string{"", "invalid"} {
+		c.RunID = run
+		if _, err = NewSessions(c); err == nil {
+			t.Fatal("invalid run accepted")
+		}
 	}
 }

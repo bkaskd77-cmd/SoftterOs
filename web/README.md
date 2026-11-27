@@ -1,7 +1,8 @@
 # Local synthetic intake demonstration
 
 This opt-in demonstration connects the Next.js/TypeScript static export to the
-existing Go `IntakeReader.ListIntake` operation. It is not production identity,
+existing Go `IntakeReader.ListIntake`, `FirstCreator.Create` and read-only
+`FirstCreator.Recover` operations. It is not production identity,
 permission administration, hosting, or a connection to real customer data.
 The standalone `design/prototypes/enquiries.html` remains unchanged.
 
@@ -14,7 +15,9 @@ Go dependency change, external font, image download or Next.js runtime server
 is needed. The output is static HTML/CSS/JS; Go serves only that bounded export.
 
 From `web`, the automation runs `npm ci --ignore-scripts`, `npm run build`,
-`npm run typecheck`, and `npm test`, with Next.js telemetry disabled. Build first
+`npm run typecheck`, and `node --test lib/intake.test.ts lib/creation.test.ts`,
+with Next.js telemetry disabled. The existing `npm test` remains the intake-only
+test command; the explicit two-file command includes the creation journal. Build first
 on a fresh checkout: Next generates the route type declarations referenced by
 `next-env.d.ts`. Generated assets, dependencies and incremental state are ignored
 only inside `web`; they are never checkpoint files. Node's built-in test runner
@@ -64,8 +67,12 @@ server memory, a fixed 30-minute expiry and host-only HttpOnly/SameSite=Strict
 cookies. Secure cookies are deliberately unavailable on this explicit local
 HTTP demonstration; this is not a production authentication recommendation.
 
-`GET /api/demo/session` returns only allowed selector labels and a session-bound
-request-protection token. These selector pairs do not confer database authority.
+`GET /api/demo/session` returns allowed selector labels, a session-bound
+request-protection token, and `operation_owner`. This non-authoritative journal
+partition is SHA-256 of `softteros.demo.operation-owner.v1/`, the random run ID,
+`/`, and the immutable actor ID. It is stable for one run/identity across sessions,
+different for other identities/runs, and is neither secret nor permission.
+These selector pairs do not confer database authority.
 The intake handler derives actor identity from the session, creates a fresh
 server request ID, and installs a private request binding. After obtaining the
 existing actor-then-organization fences, `ReadIdentity` checks that exact request,
@@ -82,7 +89,7 @@ revocation are still separate work.
 
 ## HTTP contract and display
 
-The sole business endpoint is:
+The intake endpoint remains:
 
 ```text
 GET /api/enquiries/intake?organization_id=meridian&membership_id=alex-meridian&limit=25&after_enquiry_id=ENQ-10025
@@ -128,8 +135,9 @@ The screen has loading, authorized-empty, denied, expired-session and operationa
 failure states. Scope/page-size changes and Refresh reset browsing. Top/bottom
 pagination share state. Scope changes immediately clear old data; abort plus a
 generation check rejects stale responses even if an old fetch ignores cancellation.
-There is no persistent browser cache, automatic retry, polling, mutation route,
-grant provisioning control or full enquiry detail view.
+There is no persistent intake cache, automatic retry, polling, grant provisioning
+control or full enquiry detail view. The narrowly scoped creation journal below
+is the only browser-storage exception.
 
 Pages retain the approved statement-snapshot semantics. Concurrent claims can
 make a displayed page stale; later pages are new snapshots. A refresh starts
@@ -146,18 +154,128 @@ The application never connects as administrator and never uses SET ROLE.
 Startup checks actual session/current user, nonprivileged attributes, absent
 role memberships and the marked database identity. Existing RLS and permissions
 are unchanged; the existing runtime role has bounded write privileges but this
-HTTP application exposes only intake reading and executes no business writes.
+HTTP application now exposes only intake reading, manual creation and read-only
+creation recovery. It introduces no new database privilege or policy.
 
 `softteros-demo-fixtures` is a separate executable, not an HTTP handler. It checks
 the marked, empty target and absence of other clients, provisions new authority
 anchors under the fence protocol, then closes privileged access. The existing
 FirstCreator writes 57 Meridian and six Northline enquiries with synthetic
 contacts and proper event/receipt chains through the restricted runtime login.
-Its ephemeral fingerprint key is generated only in offline fixture setup; the
-read-only application does not create or need a fingerprint key. The demo grants
+Its seeding fingerprint key is generated only in offline fixture setup. Separately,
+the runner provisions an explicit random 32-byte `creation.key` once per demo run,
+outside the repository with mode 0600. Reconfiguration never replaces it; the Go
+startup reads and validates it, and injects the same key into Create/Recover. There
+is no handler fallback, key in exported assets, or production key-management claim.
+The demo grants
 intake authority explicitly to selected fixture memberships, includes denied,
 expired and empty controls, and creates no review grants. Seed creation and
 intake never implicitly grant review or assigned-read authority.
+
+New isolated `capture` and `capture-other` organizations exercise creation without
+changing the existing 57/6 intake fixtures. Alex has creation-only, separately
+creation-plus-intake, and expired-creation memberships; Blair has a distinct
+creation-only membership in the other organization. The existing intake-only
+memberships cannot create. Provisioning remains offline, before serving. Neither
+Create nor ListIntake grants a capability, assignment or review grant.
+
+## Manual creation and outcome checking
+
+Both endpoints require exact Origin and Host, the live session cookie,
+`X-SoftterOs-Demo: 1`, and the session-bound `X-SoftterOs-CSRF` header:
+
+```text
+POST /api/enquiries
+POST /api/enquiries/creation-outcome
+```
+
+The exact JSON shape is the same for both:
+
+```json
+{"organization_id":"capture","membership_id":"alex-create","request_key":"create_original_random_128_bit_key","input":{"contact_name":"Synthetic traveller","contact_email":"synthetic@example.test","destination":"Bergen","traveller_count":2,"travel_start":"2025-01-01","travel_end":"2025-01-08"}}
+```
+
+Only `application/json` (optionally `charset=utf-8`) is accepted, at most 16 KiB.
+All fields are mandatory, including empty strings for absent dates. Unknown,
+duplicate or case-aliased keys, nulls, trailing JSON, invalid UTF-8 and unpaired
+surrogates are rejected without silent replacement. Selectors/key use the existing
+128-byte identifier grammar. Go retains authoritative domain validation: already
+trimmed name/destination at most 120/200 Unicode characters, email at most 254
+UTF-8 bytes under the existing mail validator, count 1–99, and both valid ordered
+calendar dates or neither. Historical dates and years 0001–9999 remain accepted.
+No browser actor, capability, owner, state, assignment or timestamp is accepted.
+
+The session supplies actor identity and a fresh per-attempt request ID; after
+fencing, `Sessions.CurrentCreation` rechecks the exact live request/session.
+FirstCreator owns all current authorization, atomic writes, final expiry checks
+and transaction outcomes. The browser's original request key is distinct from
+this fresh request ID. Recovery uses the original key and exact original input
+with fresh authority, and performs no writes or creation calls.
+
+201 Create / 200 Recover returns exactly `acknowledgement` and `request_id`.
+The acknowledgement has `organization_id`, `enquiry_id`, `event_id`,
+`action: "enquiry.created"`, `version: 1`, and `at` (the original UTC action instant,
+with exact microseconds). It describes historical creation, never current state
+or permission to read the enquiry. No input, fingerprint, full history or contacts
+are echoed. Responses are no-store. A confirmed creation is not downgraded by a
+later session check, delivery loss, browser-storage problem or failed intake refresh.
+
+| Result | HTTP / code | Meaning for the original creation |
+| --- | --- | --- |
+| Rejected transport | 400 `invalid_request`, 413 `payload_too_large`, 415 `unsupported_media_type` | Create was not invoked |
+| Domain input rejected | 422 `invalid_enquiry` | No commit, unless cleanup is unresolved |
+| Session/protection/scope/authority denied | 401 `session_required`, 403 `request_rejected` or `creation_denied` | Create not invoked or confirmed rollback |
+| Proven pre-commit failure/confirmed rollback | 503 `creation_failed` | Definite non-commit for this attempt |
+| Used scoped key | 409 `creation_request_used` | Original completion remains to be checked; no replay |
+| Unknown commit or unresolved cleanup | 503 `creation_outcome_unknown` | Keep the original operation; no automatic retry |
+| Recovery absent/invisible/pending | 409 `creation_unconfirmed` | Not proof of rollback |
+| Recovery payload mismatch | 409 `creation_mismatch` | Original operation remains unresolved |
+| Recovery invalid stored representation | 500 `creation_receipt_invalid` | No acknowledgement |
+| Recovery operational/completion/cleanup failure | 503 `recovery_failed` | Original operation remains unresolved |
+
+Unknown commit and cleanup categories take precedence over wrapped denial/input
+errors. Unrecognized creation errors are conservatively unknown. Recovery errors
+of every kind, including denial, never prove the original write rolled back.
+Browser code validates both status and exact body shape; missing, malformed,
+oversized, cancelled, timed-out or lost responses retain uncertainty. Safe internal
+diagnostics contain only category and attempt correlation, never submitted data.
+
+### Synthetic per-tab recovery journal
+
+The version-1 `sessionStorage` key `softteros.synthetic.creation.v1` contains only
+`version` and up to 16 records (maximum 131072 characters). Each record is exactly
+`owner`, `command` (scope, original request key and six input fields), and `status`.
+No credentials, bootstrap/session/request-protection tokens, acknowledgement data
+or fingerprint secrets are stored. This synthetic command includes synthetic
+contact fields: storage is **not confidential and not durable recovery**.
+
+Editing → submitting freezes an independently generated 128-bit request key and
+input, writes the journal, and only then sends Create once. Failed initial storage
+access/write prevents dispatch. Submitting disables duplicates immediately. Only
+confirmed success or proven non-commit permits an explicit return to editing/new
+operation; neither a generic HTTP error nor unconfirmed recovery permits one.
+The original unresolved record cannot be overwritten by later notifications.
+
+On mount/reload, validate the entire bounded journal, compare the current
+server-issued owner/scope, and restore submitting/checking as uncertain. No mount,
+restoration, copied record or scope change sends Create. Check outcome sends only
+Recover. Other identities/runs are never silently rebound or displayed; unresolved
+foreign records block replacement in that tab. Corrupt/unsupported/unreadable data
+is a visible storage problem, not an empty journal. There is no automatic discard.
+
+Scope/session changes hide other scopes immediately. A late result updates only
+its original operation; it cannot populate the new active scope. After-dispatch
+storage failures retain the in-memory operation/acknowledgement and visibly block
+replacement. An original in-memory operation can still be checked read-only.
+Failed resolved-record removal cannot erase confirmed success; only this feature's
+records are removed, never unrelated storage. Ending the demo destroys its database
+and key; a new run cannot recover an old record. Tab closure/clearing storage may
+lose recovery material. Per-tab storage is not global cross-tab duplicate prevention.
+Database scoped-key uniqueness still applies, and no automatic mutation retry exists.
+
+The form remains available independently of intake access. No automatic intake
+refresh is coupled to creation success; the separate Refresh control performs only
+an intake read. No StartReview or assigned-summary operation is exposed.
 
 Initialization and startup are inside interruption cleanup protection. The
 unchanged lifecycle helper records and verifies the exact PostgreSQL launch,
@@ -191,12 +309,23 @@ separately from browser access. Current successful checks neither explain it nor
 establish production readiness. Unit completion-error coverage is simulated;
 this milestone adds no general network-fault certification.
 
-Later separately approved slices may expose creation/recovery, start-review/
-recovery with independently provisioned scoped grants, and assigned-summary reads
+Later separately approved slices may expose start-review/recovery with independently
+provisioned scoped grants, and assigned-summary reads
 with independent read authority. Original operation identity, payload and request
 key must survive uncertainty; absent/unconfirmed receipts never permit replay.
 Production identity, entitlement administration, key management, real data and
 deployment remain deferred.
+
+Creation HTTP tests use actual restricted database login, with separate test-only
+privileged observations and coordinated revocation. The controlled lost-response
+case executes the real handler/FirstCreator/pgx path, holds the successful HTTP
+response away from the actual client, independently verifies exactly one linked
+creation/event/completed receipt, then closes that HTTP connection. Fresh repeated
+recovery confirms the original acknowledgement without writes. This covers local
+HTTP delivery loss after an acknowledged database commit, not a new PostgreSQL
+COMMIT-transport fault or general production-network certification. Existing
+PostgreSQL COMMIT-loss evidence remains separate and unchanged. Browser-cookie,
+visual, keyboard and real browser sessionStorage behavior remain unverified.
 
 Technical references: [Next.js static export](https://nextjs.org/docs/app/guides/static-exports),
 [installation requirements](https://nextjs.org/docs/app/getting-started/installation),

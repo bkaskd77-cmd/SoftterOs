@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createQueueController, loadSession, type QueueState, type Session } from "../lib/intake";
+import CreationForm from "./creation-form";
 
 export default function Intake() {
   const [session, setSession] = useState<Session | null>(null);
@@ -60,7 +61,8 @@ export default function Intake() {
     <aside className="sidebar"><div className="brand"><span className="brand-mark" aria-hidden="true">S</span><span>SoftterOs<span className="brand-dot">.</span></span></div><div className="nav-label">WORKSPACE</div><div className="nav-item" aria-current="page"><span aria-hidden="true">▤</span> Enquiries</div><div className="sidebar-foot"><strong>Your next journey starts here.</strong><span>Local development only</span></div></aside>
     <div className="content"><header className="topbar"><label className="org-control">Active organization / membership<select aria-label="Active organization and membership" value={scopeIndex} disabled={!session} onChange={event => changeScope(Number(event.target.value))}>{session ? session.scopes.map((scope, index) => <option key={`${scope.organization_id}/${scope.membership_id}`} value={index}>{scope.label}</option>) : <option>Session required</option>}</select></label><span className="preview-label"><span className="preview-dot"/>SYNTHETIC DATA ONLY</span></header>
       <main><div className="page-heading"><div><div className="eyebrow">Operations / Enquiries</div><h1>Enquiries</h1><p>A clear starting point for every journey.</p></div></div>
-        <div className="demo-notice"><strong>Local synthetic-data demo</strong><span>Connected to a disposable PostgreSQL database. This screen supports intake reading only; it is not production authentication.</span></div>
+        <div className="demo-notice"><strong>Local synthetic-data demo</strong><span>Connected to a disposable PostgreSQL database. Creation and intake have separate permissions; this is not production authentication.</span></div>
+        <CreationForm session={queue.status === "session" ? null : session} scope={session ? session.scopes[scopeIndex] : null}/>
         <section className="queue" aria-labelledby="intake-heading"><div className="queue-title"><div><h2 id="intake-heading">Intake <span className="pill">New · unassigned</span></h2><p>Enquiries awaiting their first review.</p><details className="intake-help"><summary>How this demo intake works</summary><p>Each page is a fresh database snapshot, ordered by enquiry ID rather than creation time. Another reviewer can claim a displayed item. Refresh restarts browsing, including new IDs before your current cursor.</p><p>Intake access does not grant creation, review or assigned-summary access. No grants are created by this screen.</p></details></div><button onClick={firstPage} disabled={disabled}>↻ Refresh</button></div>
           <div className="queue-toolbar"><span>Enquiry ID · ascending</span><div className="queue-options"><label>Per page <select aria-label="Items per page" value={limit} disabled={!session} onChange={event => changeLimit(Number(event.target.value))}>{[25, 50, 100].map(value => <option key={value}>{value}</option>)}</select></label>{paging("above rows")}</div></div>
           <div aria-busy={loading} aria-live="polite">
@@ -72,7 +74,7 @@ export default function Intake() {
               : !queue.page?.items.length ? <div className="empty"><h3>No enquiries on this page</h3><p>No New, unassigned enquiries were available in this page snapshot. Refresh to restart browsing.</p></div>
               : <table><thead><tr><th>Enquiry</th><th>State</th><th>Destination</th><th>Travellers</th><th>Travel dates</th></tr></thead><tbody>{queue.page.items.map(item => <tr key={item.enquiry_id}><td className="id">{item.enquiry_id}</td><td><span className="state">{item.state}</span><small>Version {item.version}</small></td><td className="destination">{item.destination}</td><td>{item.traveller_count}</td><td className="date">{item.travel_start ? <>{item.travel_start}<small>to {item.travel_end}</small></> : <span className="muted">Not set</span>}</td></tr>)}</tbody></table>}
           </div><div className="queue-footer"><span>{queue.status === "ready" ? `${queue.page?.items.length ?? 0} items on this page · no total implied` : "Only authorized summaries are displayed"}</span>{paging("below rows")}</div>
-        </section><footer className="page-footer">Synthetic fixtures · Separate permissions · No workflow actions or automatic retries</footer>
+        </section><footer className="page-footer">Synthetic fixtures · Separate permissions · No review actions or automatic retries</footer>
       </main>
     </div>
   </div>;

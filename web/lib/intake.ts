@@ -1,5 +1,5 @@
 export type Scope = { organization_id: string; membership_id: string; label: string };
-export type Session = { scopes: Scope[]; csrf_token: string };
+export type Session = { scopes: Scope[]; csrf_token: string; operation_owner: string };
 export type Item = {
   enquiry_id: string; state: "New"; version: 1; destination: string;
   traveller_count: number; travel_start: string | null; travel_end: string | null;
@@ -26,7 +26,8 @@ function calendar(value: unknown): value is string {
 }
 
 export function decodeSession(value: unknown): Session {
-  const v = object(value); exact(v, ["scopes", "csrf_token"]);
+  const v = object(value); exact(v, ["scopes", "csrf_token", "operation_owner"]);
+  if (typeof v.operation_owner !== "string" || !/^[a-f0-9]{64}$/.test(v.operation_owner)) throw new ReadError("failure");
   if (typeof v.csrf_token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(v.csrf_token) || !Array.isArray(v.scopes) || v.scopes.length < 1 || v.scopes.length > 8) throw new ReadError("failure");
   const seen = new Set<string>();
   const scopes = v.scopes.map(input => {
@@ -36,7 +37,7 @@ export function decodeSession(value: unknown): Session {
     if (seen.has(key)) throw new ReadError("failure"); seen.add(key);
     return { organization_id: scope.organization_id, membership_id: scope.membership_id, label: scope.label };
   });
-  return { scopes, csrf_token: v.csrf_token };
+  return { scopes, csrf_token: v.csrf_token, operation_owner: v.operation_owner };
 }
 
 export function decodePage(value: unknown, limit: number, after: string): Page {

@@ -105,7 +105,7 @@ func run() error {
 		_ = tx.Rollback(cleanup)
 	}()
 	_, err = tx.Exec(ctx, `INSERT INTO softteros_access.actors VALUES('demo-alex'),('demo-blair'),('demo-seeder');
- INSERT INTO softteros_access.organizations VALUES('meridian'),('northline'),('empty');
+ INSERT INTO softteros_access.organizations VALUES('meridian'),('northline'),('empty'),('capture'),('capture-other');
  INSERT INTO softteros_access.actor_authority_fences SELECT actor_id,1 FROM softteros_access.actors;
  INSERT INTO softteros_access.organization_authority_fences SELECT organization_id,1 FROM softteros_access.organizations;`)
 	if err != nil {
@@ -118,12 +118,16 @@ func run() error {
 			return fail
 		}
 	}
-	for _, org := range []string{"meridian", "northline", "empty"} {
+	for _, org := range []string{"meridian", "northline", "empty", "capture", "capture-other"} {
 		if _, err = tx.Exec(ctx, `SELECT revision FROM softteros_access.organization_authority_fences WHERE organization_id=$1 FOR UPDATE`, org); err != nil {
 			return fail
 		}
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO softteros_access.memberships VALUES
+ ('capture','alex-create','demo-alex',true,false,'2000-01-01+00','9999-01-01+00'),
+ ('capture','alex-both','demo-alex',true,false,'2000-01-01+00','9999-01-01+00'),
+ ('capture','alex-create-expired','demo-alex',true,false,'2000-01-01+00','2001-01-01+00'),
+ ('capture-other','blair-create','demo-blair',true,false,'2000-01-01+00','9999-01-01+00'),
  ('meridian','alex-meridian','demo-alex',true,false,'2000-01-01+00','9999-01-01+00'),
  ('northline','alex-northline','demo-alex',true,false,'2000-01-01+00','9999-01-01+00'),
  ('empty','alex-empty','demo-alex',true,false,'2000-01-01+00','9999-01-01+00'),
@@ -133,6 +137,9 @@ func run() error {
  ('meridian','seed-meridian','demo-seeder',true,false,'2000-01-01+00','9999-01-01+00'),
  ('northline','seed-northline','demo-seeder',true,false,'2000-01-01+00','9999-01-01+00');
  INSERT INTO softteros_access.membership_enquiry_capabilities VALUES
+ ('capture','alex-create','enquiries.create'),('capture','alex-both','enquiries.create'),
+ ('capture','alex-both','enquiries.intake.read'),('capture','alex-create-expired','enquiries.create'),
+ ('capture-other','blair-create','enquiries.create'),
  ('meridian','alex-meridian','enquiries.intake.read'),('northline','alex-northline','enquiries.intake.read'),
  ('empty','alex-empty','enquiries.intake.read'),('meridian','alex-expired','enquiries.intake.read'),
  ('northline','blair-northline','enquiries.intake.read'),
