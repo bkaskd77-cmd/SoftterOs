@@ -240,6 +240,16 @@ class Run:
         check(stat.S_ISREG(key_info.st_mode) and key_info.st_uid == os.getuid()
               and stat.S_IMODE(key_info.st_mode) == 0o600 and key_info.st_size == 32,
               "private creation key unavailable")
+        review_key = self.root / "review.key"
+        if not hasattr(self, "review_key_ready"):
+            with review_key.open("xb") as key_file:
+                key_file.write(secrets.token_bytes(32))
+            review_key.chmod(0o600)
+            self.review_key_ready = True
+        review_info = review_key.lstat()
+        check(stat.S_ISREG(review_info.st_mode) and review_info.st_uid == os.getuid()
+              and stat.S_IMODE(review_info.st_mode) == 0o600 and review_info.st_size == 32,
+              "private review key unavailable")
         with socket.socket() as probe:
             probe.bind(("127.0.0.1", 0)); port = probe.getsockname()[1]
         profiles = [
@@ -255,7 +265,7 @@ class Run:
         expiry = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 240))
         self.config = {"synthetic": True, "run_id": self.run_id, "origin": "http://127.0.0.1:" + str(port),
             "socket": str(self.socket), "port": 5432, "database": self.database, "runtime_user": self.roles["runtime"],
-            "static_dir": str(REPO / "web/out"), "creation_key_file": str(key_path), "profiles": profiles,
+            "static_dir": str(REPO / "web/out"), "creation_key_file": str(key_path), "review_key_file": str(review_key), "profiles": profiles,
             "bootstraps": [{"profile": p["name"], "token": secrets.token_urlsafe(32), "expires_at": expiry} for p in profiles]}
         write_json(self.root / "runtime.json", self.config)
         # The credential is never printed or placed in a query string/log.
@@ -332,8 +342,17 @@ class Run:
               and recovered["request_id"] != created["request_id"], "live recovery failed")
         check(http("/api/enquiries/intake?organization_id=capture&membership_id=alex-create", cookie=cookie, csrf=csrf)[0] == 403,
               "creation incorrectly implied intake")
+        review = {"organization_id": "meridian", "membership_id": "alex-meridian", "enquiry_id": "ENQ-10057",
+                  "expected_version": 1, "request_key": "review_smoke_" + secrets.token_hex(16)}
+        status, _, body = http("/api/enquiries/start-review", "POST", review, cookie, csrf)
+        reviewed = json.loads(body)
+        check(status == 200 and reviewed["acknowledgement"]["enquiry_id"] == "ENQ-10057"
+              and reviewed["acknowledgement"]["assignee_membership_id"] == "alex-meridian"
+              and reviewed["acknowledgement"]["version"] == 2, "live review failed")
+        status, _, body = http("/api/enquiries/start-review-outcome", "POST", review, cookie, csrf)
+        check(status == 200 and json.loads(body)["acknowledgement"] == reviewed["acknowledgement"], "live review recovery failed")
         write_json(self.evidence / "http-smoke.json", {"static_export": "PASS", "bootstrap": "PASS", "intake": "PASS", "denial": "PASS", "forbidden_routes": "PASS",
-            "creation": "PASS", "recovery": "PASS", "independent_permissions": "PASS", "browser": "UNVERIFIED"})
+            "creation": "PASS", "recovery": "PASS", "review": "PASS", "review_recovery": "PASS", "independent_permissions": "PASS", "browser": "UNVERIFIED"})
         print("PASS real loopback HTTP smoke (no browser)", flush=True)
 
     def stop_http(self):

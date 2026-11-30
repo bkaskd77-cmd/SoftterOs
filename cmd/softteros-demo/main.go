@@ -65,7 +65,19 @@ func run() error {
 	if err != nil {
 		return demo.ErrConfiguration
 	}
-	handler, err := demo.NewHTTPHandler(sessions, reader, creator, c.StaticDir, func(category, id string) { log.Printf("demo category=%s request=%s", category, id) })
+	if filepath.Clean(c.ReviewKeyFile) == filepath.Clean(c.CreationKeyFile) {
+		return demo.ErrConfiguration
+	}
+	reviewKey, err := demo.ReadCreationKey(c.ReviewKeyFile) // Same private-file checks; distinct run key.
+	if err != nil {
+		return err
+	}
+	reviewer, err := enquirypg.NewReviewStarter(db, sessions, reviewKey, demo.NewCreationID)
+	clear(reviewKey)
+	if err != nil {
+		return demo.ErrConfiguration
+	}
+	handler, err := demo.NewHTTPHandler(sessions, reader, creator, reviewer, c.StaticDir, func(category, id string) { log.Printf("demo category=%s request=%s", category, id) })
 	if err != nil {
 		return err
 	}

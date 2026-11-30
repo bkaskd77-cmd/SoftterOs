@@ -61,6 +61,7 @@ type Config struct {
 	RuntimeUser     string      `json:"runtime_user"`
 	StaticDir       string      `json:"static_dir"`
 	CreationKeyFile string      `json:"creation_key_file"`
+	ReviewKeyFile   string      `json:"review_key_file"`
 	Profiles        []Profile   `json:"profiles"`
 	Bootstraps      []Bootstrap `json:"bootstraps"`
 }
@@ -350,4 +351,14 @@ func (s *Sessions) CurrentCreation(ctx context.Context, request enquirypg.Creati
 		return enquirypg.CreationAttestation{}, err
 	}
 	return enquirypg.CreationAttestation{Actor: attestation.Actor, RequestID: attestation.RequestID}, nil
+}
+
+// ReviewStarter calls this under its fences. Identity does not confer review
+// entitlement or a grant; both are checked by the existing review transaction.
+func (s *Sessions) CurrentEnquiryReview(ctx context.Context, request enquirypg.ReviewIdentityRequest) (enquirypg.ReviewAttestation, error) {
+	attestation, err := s.CurrentEnquiryRead(ctx, enquirypg.ReadIdentityRequest{ActorID: request.ActorID, RequestID: request.RequestID})
+	if err != nil {
+		return enquirypg.ReviewAttestation{}, err
+	}
+	return enquirypg.ReviewAttestation{Actor: attestation.Actor, RequestID: attestation.RequestID}, nil
 }

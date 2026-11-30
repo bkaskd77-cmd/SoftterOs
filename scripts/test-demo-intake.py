@@ -96,12 +96,36 @@ class CreationKeyTests(unittest.TestCase):
             owner.configure()
             key_path = owner.root / "creation.key"
             before = key_path.read_bytes()
+            review_path = owner.root / "review.key"
+            review_before = review_path.read_bytes()
+            self.assertEqual(len(review_before), 32)
+            self.assertNotEqual(review_before, before)
+            self.assertEqual(review_path.stat().st_mode & 0o777, 0o600)
             self.assertEqual(len(before), 32)
             self.assertEqual(key_path.stat().st_mode & 0o777, 0o600)
             owner.configure()
             self.assertEqual(key_path.read_bytes(), before)
             self.assertEqual(owner.config["creation_key_file"], str(key_path))
             self.assertNotIn(before.hex(), (owner.root / "runtime.json").read_text())
+            self.assertEqual(review_path.read_bytes(), review_before)
+            self.assertEqual(owner.config["review_key_file"], str(review_path))
+            self.assertNotIn(review_before.hex(), (owner.root / "runtime.json").read_text())
+
+    def test_review_key_missing_or_preexisting_never_gets_a_fallback(self):
+        with tempfile.TemporaryDirectory() as directory:
+            owner = demo.Run.__new__(demo.Run)
+            owner.root = Path(directory)
+            path = owner.root / "review.key"
+            path.write_bytes(b"preexisting")
+            with self.assertRaises(FileExistsError):
+                owner.configure()
+            self.assertEqual(path.read_bytes(), b"preexisting")
+            owner.review_key_ready = True
+            with self.assertRaises(RuntimeError):
+                owner.configure()
+            path.unlink()  # Exact fixture-owned file, never a run's retained key.
+            with self.assertRaises(FileNotFoundError):
+                owner.configure()
 
     def test_existing_or_missing_key_is_not_replaced_with_a_fallback(self):
         with tempfile.TemporaryDirectory() as directory:

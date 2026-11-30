@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createQueueController, loadSession, type QueueState, type Session } from "../lib/intake";
 import CreationForm from "./creation-form";
+import ReviewPanel, { useReviewWorkspace } from "./review-panel";
 
 export default function Intake() {
   const [session, setSession] = useState<Session | null>(null);
@@ -13,6 +14,7 @@ export default function Intake() {
   const [queue, setQueue] = useState<QueueState>({ status: "loading", page: null });
   const controller = useRef<ReturnType<typeof createQueueController> | null>(null);
   const bootstrapAttempt = useRef<Promise<Session> | null>(null);
+  const review = useReviewWorkspace(queue.status === "session" ? null : session, session ? session.scopes[scopeIndex] : null);
 
   useEffect(() => {
     // Strict-mode effect replay must not spend a one-use bootstrap token twice.
@@ -63,6 +65,7 @@ export default function Intake() {
       <main><div className="page-heading"><div><div className="eyebrow">Operations / Enquiries</div><h1>Enquiries</h1><p>A clear starting point for every journey.</p></div></div>
         <div className="demo-notice"><strong>Local synthetic-data demo</strong><span>Connected to a disposable PostgreSQL database. Creation and intake have separate permissions; this is not production authentication.</span></div>
         <CreationForm session={queue.status === "session" ? null : session} scope={session ? session.scopes[scopeIndex] : null}/>
+        <ReviewPanel review={review}/>
         <section className="queue" aria-labelledby="intake-heading"><div className="queue-title"><div><h2 id="intake-heading">Intake <span className="pill">New · unassigned</span></h2><p>Enquiries awaiting their first review.</p><details className="intake-help"><summary>How this demo intake works</summary><p>Each page is a fresh database snapshot, ordered by enquiry ID rather than creation time. Another reviewer can claim a displayed item. Refresh restarts browsing, including new IDs before your current cursor.</p><p>Intake access does not grant creation, review or assigned-summary access. No grants are created by this screen.</p></details></div><button onClick={firstPage} disabled={disabled}>↻ Refresh</button></div>
           <div className="queue-toolbar"><span>Enquiry ID · ascending</span><div className="queue-options"><label>Per page <select aria-label="Items per page" value={limit} disabled={!session} onChange={event => changeLimit(Number(event.target.value))}>{[25, 50, 100].map(value => <option key={value}>{value}</option>)}</select></label>{paging("above rows")}</div></div>
           <div aria-busy={loading} aria-live="polite">
@@ -72,9 +75,9 @@ export default function Intake() {
               : queue.status === "denied" ? <div className="empty" role="alert"><h3>Intake is unavailable</h3><p>Current access does not allow this view in the selected organization and membership.</p></div>
               : queue.status === "failure" ? <div className="empty" role="alert"><h3>We couldn’t load intake</h3><p>No partial page is shown. Refresh to make a new read request.</p></div>
               : !queue.page?.items.length ? <div className="empty"><h3>No enquiries on this page</h3><p>No New, unassigned enquiries were available in this page snapshot. Refresh to restart browsing.</p></div>
-              : <table><thead><tr><th>Enquiry</th><th>State</th><th>Destination</th><th>Travellers</th><th>Travel dates</th></tr></thead><tbody>{queue.page.items.map(item => <tr key={item.enquiry_id}><td className="id">{item.enquiry_id}</td><td><span className="state">{item.state}</span><small>Version {item.version}</small></td><td className="destination">{item.destination}</td><td>{item.traveller_count}</td><td className="date">{item.travel_start ? <>{item.travel_start}<small>to {item.travel_end}</small></> : <span className="muted">Not set</span>}</td></tr>)}</tbody></table>}
+              : <table><thead><tr><th>Enquiry</th><th>State</th><th>Destination</th><th>Travellers</th><th>Travel dates</th><th>Review</th></tr></thead><tbody>{queue.page.items.map(item => <tr key={item.enquiry_id}><td className="id">{item.enquiry_id}</td><td><span className="state">{item.state}</span><small>Version {item.version}</small></td><td className="destination">{item.destination}</td><td>{item.traveller_count}</td><td className="date">{item.travel_start ? <>{item.travel_start}<small>to {item.travel_end}</small></> : <span className="muted">Not set</span>}</td><td><button type="button" disabled={review.blocked} onClick={()=>review.select({enquiry_id:item.enquiry_id,expected_version:item.version})} aria-label={`Start review of ${item.enquiry_id}`}>Start Review</button></td></tr>)}</tbody></table>}
           </div><div className="queue-footer"><span>{queue.status === "ready" ? `${queue.page?.items.length ?? 0} items on this page · no total implied` : "Only authorized summaries are displayed"}</span>{paging("below rows")}</div>
-        </section><footer className="page-footer">Synthetic fixtures · Separate permissions · No review actions or automatic retries</footer>
+        </section><footer className="page-footer">Synthetic fixtures · Separate permissions · Explicit review confirmation · No automatic retries</footer>
       </main>
     </div>
   </div>;

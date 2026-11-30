@@ -2,7 +2,8 @@
 
 This opt-in demonstration connects the Next.js/TypeScript static export to the
 existing Go `IntakeReader.ListIntake`, `FirstCreator.Create` and read-only
-`FirstCreator.Recover` operations. It is not production identity,
+`FirstCreator.Recover`, `ReviewStarter.StartReview` and `ReviewStarter.Recover`
+operations. It is not production identity,
 permission administration, hosting, or a connection to real customer data.
 The standalone `design/prototypes/enquiries.html` remains unchanged.
 
@@ -15,9 +16,9 @@ Go dependency change, external font, image download or Next.js runtime server
 is needed. The output is static HTML/CSS/JS; Go serves only that bounded export.
 
 From `web`, the automation runs `npm ci --ignore-scripts`, `npm run build`,
-`npm run typecheck`, and `node --test lib/intake.test.ts lib/creation.test.ts`,
+`npm run typecheck`, and `node --test lib/intake.test.ts lib/creation.test.ts lib/review.test.ts`,
 with Next.js telemetry disabled. The existing `npm test` remains the intake-only
-test command; the explicit two-file command includes the creation journal. Build first
+test command; the explicit three-file command includes both journals. Build first
 on a fresh checkout: Next generates the route type declarations referenced by
 `next-env.d.ts`. Generated assets, dependencies and incremental state are ignored
 only inside `web`; they are never checkpoint files. Node's built-in test runner
@@ -136,8 +137,8 @@ failure states. Scope/page-size changes and Refresh reset browsing. Top/bottom
 pagination share state. Scope changes immediately clear old data; abort plus a
 generation check rejects stale responses even if an old fetch ignores cancellation.
 There is no persistent intake cache, automatic retry, polling, grant provisioning
-control or full enquiry detail view. The narrowly scoped creation journal below
-is the only browser-storage exception.
+control or full enquiry detail view. The narrowly scoped creation and review journals below
+are the only browser-storage exceptions.
 
 Pages retain the approved statement-snapshot semantics. Concurrent claims can
 make a displayed page stale; later pages are new snapshots. A refresh starts
@@ -155,7 +156,7 @@ Startup checks actual session/current user, nonprivileged attributes, absent
 role memberships and the marked database identity. Existing RLS and permissions
 are unchanged; the existing runtime role has bounded write privileges but this
 HTTP application now exposes only intake reading, manual creation and read-only
-creation recovery. It introduces no new database privilege or policy.
+creation recovery, start-review and review-outcome recovery. It introduces no new database privilege or policy.
 
 `softteros-demo-fixtures` is a separate executable, not an HTTP handler. It checks
 the marked, empty target and absence of other clients, provisions new authority
@@ -169,7 +170,11 @@ startup reads and validates it, and injects the same key into Create/Recover. Th
 is no handler fallback, key in exported assets, or production key-management claim.
 The demo grants
 intake authority explicitly to selected fixture memberships, includes denied,
-expired and empty controls, and creates no review grants. Seed creation and
+expired and empty controls. After seeding, the separate offline fixture process
+explicitly grants `enquiries.review` to `alex-meridian` and `blair-northline` and
+four exact grants: Alex for Meridian `ENQ-10055`, `ENQ-10056`, `ENQ-10057`; Blair
+for Northline `ENQ-10006`. It acquires exclusive actor then organization fences
+before these authority writes. No runtime request provisions a grant. Seed creation and
 intake never implicitly grant review or assigned-read authority.
 
 New isolated `capture` and `capture-other` organizations exercise creation without
@@ -275,7 +280,91 @@ Database scoped-key uniqueness still applies, and no automatic mutation retry ex
 
 The form remains available independently of intake access. No automatic intake
 refresh is coupled to creation success; the separate Refresh control performs only
-an intake read. No StartReview or assigned-summary operation is exposed.
+an intake read. Assigned-summary access remains unexposed.
+
+## Explicit start-review and outcome checking
+
+`POST /api/enquiries/start-review` and `POST /api/enquiries/start-review-outcome`
+reuse the existing ReviewStarter operations directly. Both accept exactly:
+
+```json
+{"organization_id":"meridian","membership_id":"alex-meridian","enquiry_id":"ENQ-10057","expected_version":1,"request_key":"review_original_random_128_bit_key"}
+```
+
+The body is at most 2048 bytes of strict JSON, with the existing identifier
+grammar and integer expected version 1. Reject unknown, duplicate, case-aliased,
+null or incorrectly typed fields and invalid Unicode. Host, exact Origin, demo
+header, live session and request token protections are unchanged. Actor and
+per-attempt identity come from the server; assignee and grant selectors are not
+accepted. `CurrentEnquiryReview` rechecks the live request/session under the
+existing authority fences. ReviewStarter checks current independent review
+entitlement and exactly one eligible matching grant. A completed recovery still
+requires that original recorded grant; a replacement alone never suffices.
+
+Both successful endpoints return HTTP 200 with `acknowledgement` and a fresh
+`request_id`. The acknowledgement contains only `organization_id`, `enquiry_id`,
+`event_id`, `state: "Under review"`, `version: 2`, `assignee_membership_id` and `at`.
+It is the original historical result, not current enquiry details or read authority.
+Every error has only the safe error code and attempt correlation, with no partial
+acknowledgement. Responses are no-store. Confirmation is released only after the
+existing application confirms transaction completion, with no later downgrade.
+
+| Outcome | HTTP / code | Client treatment |
+| --- | --- | --- |
+| Invalid transport | 400 `invalid_request`, 413 `payload_too_large`, 415 `unsupported_media_type` | StartReview not invoked |
+| Session / request protection / review authority denied | 401 `session_required`, 403 `request_rejected` or `review_denied` | Definite non-commit for a first attempt only |
+| Authorized state/version conflict | 409 `review_conflict` | Confirmed rollback for this attempt |
+| Already used scoped request key | 409 `review_request_used` | Uncertain; never replay |
+| Proven pre-commit failure or confirmed rollback | 503 `review_failed` | Definite non-commit for this attempt |
+| Unknown commit or unresolved cleanup | 503 `review_outcome_unknown` | Keep original operation; check only |
+| Absent/invisible/pending recovery | 409 `review_unconfirmed` | Never proof of rollback |
+| Recovery mismatch / invalid history | 409 `review_mismatch`, 500 `review_receipt_invalid` | Remain unresolved |
+| Recovery operational/completion failure | 503 `review_recovery_failed` | Remain unresolved |
+
+Uncertain completion/cleanup takes precedence over wrapped errors. Unrecognized
+mutation errors are uncertain. Every recovery error, including denial, remains
+unresolved. Client response validation checks the exact media type, status, field
+shape, original enquiry, owning organization, assigned membership and timestamp.
+Network loss, cancellation, invalid or oversized responses never permit replay.
+
+The intake row's Start Review button opens an explicit inline confirmation.
+Journal restoration and scope activation complete before that action is enabled.
+Confirm freezes the original target/version/key and current owner/scope, persists
+it, then dispatches once. A stale row still requires authoritative validation.
+The separate `softteros.synthetic.review.v1` sessionStorage journal contains only
+version 1 and records of `owner`, the five command fields, and a primitive status.
+It is bounded to 32768 characters and 16 scope records, with one retained operation
+per owner/organization/membership. No credential, request token, fingerprint key
+or enquiry payload is stored. This is synthetic-only, per-tab, non-confidential,
+non-durable storage, not cross-tab coordination or authorization.
+
+Reload/remount never starts review. Submitting/checking restore as uncertain;
+only explicit Check review outcome invokes recovery with the original command.
+Corruption, unsupported types/versions, foreign owners and storage failures block
+replacement and preserve existing bytes. A failed pre-dispatch write prevents
+the command; post-dispatch failures retain its in-memory result and recovery.
+Late replies remain bound to their original scope. The independent creation
+journal is never rewritten or cleared by review; notifications cannot hide
+either unresolved operation. Only explicit clearing of a confirmed/definitely
+failed review removes its own record. Review confirmation survives intake
+refresh failure. Refresh is a separate action, and a disappearing row does not
+establish which actor claimed it.
+
+The runner provisions a distinct private 32-byte `review.key` once per run and
+injects it into both review methods; reconfiguration retains it. No handler key
+fallback exists. Runtime database privileges, schema, backend policy, fingerprint
+encoding and transaction infrastructure are unchanged. Newly created enquiries
+get no review grant, and reviewing grants no `enquiries.read` access. There is
+no HTTP grant administration, assigned-summary or qualification integration.
+
+Focused integration tests use real restricted login plus separately privileged,
+fenced test fixtures/observations. Controlled review HTTP-response loss holds a
+successful real handler/ReviewStarter/pgx response off the client, independently
+observes one linked transition/event/receipt and unchanged original creation
+facts, closes that connection and recovers without writes. This is local HTTP
+delivery-loss coverage, not browser verification or new PostgreSQL COMMIT-fault
+certification. Synthetic attestation and simulated unit completion outcomes
+remain explicitly distinct from real production identity/transport behavior.
 
 Initialization and startup are inside interruption cleanup protection. The
 unchanged lifecycle helper records and verifies the exact PostgreSQL launch,
@@ -309,8 +398,7 @@ separately from browser access. Current successful checks neither explain it nor
 establish production readiness. Unit completion-error coverage is simulated;
 this milestone adds no general network-fault certification.
 
-Later separately approved slices may expose start-review/recovery with independently
-provisioned scoped grants, and assigned-summary reads
+Later separately approved slices may expose assigned-summary reads
 with independent read authority. Original operation identity, payload and request
 key must survive uncertainty; absent/unconfirmed receipts never permit replay.
 Production identity, entitlement administration, key management, real data and

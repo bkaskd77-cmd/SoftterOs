@@ -31,6 +31,7 @@ type HTTPHandler struct {
 	sessions   *Sessions
 	lister     IntakeLister
 	creator    CreationOperations
+	reviewer   ReviewOperations
 	assets     map[string]asset
 	csp        string
 	diagnostic func(string, string)
@@ -61,11 +62,11 @@ type pageView struct {
 
 // Static assets are read only from the explicit export, bounded and detached at
 // startup. No directory listing, repository fallback, symlink or arbitrary path.
-func NewHTTPHandler(s *Sessions, lister IntakeLister, creator CreationOperations, staticDir string, diagnostic func(string, string)) (*HTTPHandler, error) {
-	if s == nil || lister == nil || creator == nil || !filepath.IsAbs(staticDir) {
+func NewHTTPHandler(s *Sessions, lister IntakeLister, creator CreationOperations, reviewer ReviewOperations, staticDir string, diagnostic func(string, string)) (*HTTPHandler, error) {
+	if s == nil || lister == nil || creator == nil || reviewer == nil || !filepath.IsAbs(staticDir) {
 		return nil, ErrConfiguration
 	}
-	h := &HTTPHandler{sessions: s, lister: lister, creator: creator, assets: map[string]asset{}, diagnostic: diagnostic, capacity: make(chan struct{}, 16)}
+	h := &HTTPHandler{sessions: s, lister: lister, creator: creator, reviewer: reviewer, assets: map[string]asset{}, diagnostic: diagnostic, capacity: make(chan struct{}, 16)}
 	inline := regexp.MustCompile(`(?s)<script\b[^>]*>(.*?)</script>`)
 	hashes := map[string]bool{}
 	total := 0
@@ -167,6 +168,12 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/enquiries/creation-outcome" {
 			code = "recovery_failed"
 		}
+		if r.URL.Path == "/api/enquiries/start-review" {
+			code = "review_failed"
+		}
+		if r.URL.Path == "/api/enquiries/start-review-outcome" {
+			code = "review_recovery_failed"
+		}
 		h.failure(w, 503, code, "") // No application operation was invoked.
 		return
 	}
@@ -177,6 +184,8 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.intake(w, r)
 	case "/api/enquiries", "/api/enquiries/creation-outcome":
 		h.creation(w, r)
+	case "/api/enquiries/start-review", "/api/enquiries/start-review-outcome":
+		h.review(w, r)
 	default:
 		h.failure(w, 404, "not_found", "")
 	}

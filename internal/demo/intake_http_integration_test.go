@@ -73,7 +73,16 @@ func integrationHTTP(t *testing.T, profile string) *httpFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := NewHTTPHandler(s, reader, creator, staticFixture(t), nil)
+	reviewKey, err := ReadCreationKey(c.ReviewKeyFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reviewer, err := enquirypg.NewReviewStarter(db, s, reviewKey, NewCreationID)
+	clear(reviewKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewHTTPHandler(s, reader, creator, reviewer, staticFixture(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

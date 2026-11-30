@@ -199,7 +199,51 @@ func run() error {
 	if db.Close(context.Background()) != nil {
 		return fail
 	}
-	fmt.Println("Synthetic fixtures created: 63 enquiries; no review grants")
+	// Explicit offline grants for these seeded targets only. Never run from an
+	// HTTP request, creation callback or intake listing; new enquiries get none.
+	admin, err = pgx.ConnectConfig(ctx, adminConfig)
+	if err != nil {
+		return fail
+	}
+	if err = admin.QueryRow(ctx, `SELECT shobj_description(oid,'pg_database')=$1
+ AND NOT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pid<>pg_backend_pid())
+ FROM pg_database WHERE datname=current_database()`, "SoftterOs intake demo "+c.RunID).Scan(&safe); err != nil || !safe {
+		return fail
+	}
+	reviewTx, err := admin.Begin(ctx)
+	if err != nil {
+		return fail
+	}
+	defer func() {
+		cleanup, release := context.WithTimeout(context.Background(), 3*time.Second)
+		defer release()
+		_ = reviewTx.Rollback(cleanup)
+	}()
+	for _, actor := range []string{"demo-alex", "demo-blair"} {
+		if _, err = reviewTx.Exec(ctx, `SELECT revision FROM softteros_access.actor_authority_fences WHERE actor_id=$1 FOR UPDATE`, actor); err != nil {
+			return fail
+		}
+	}
+	for _, org := range []string{"meridian", "northline"} {
+		if _, err = reviewTx.Exec(ctx, `SELECT revision FROM softteros_access.organization_authority_fences WHERE organization_id=$1 FOR UPDATE`, org); err != nil {
+			return fail
+		}
+	}
+	_, err = reviewTx.Exec(ctx, `INSERT INTO softteros_access.membership_enquiry_capabilities VALUES
+ ('meridian','alex-meridian','enquiries.review'),('northline','blair-northline','enquiries.review');
+ INSERT INTO softteros_access.enquiry_transition_grants VALUES
+ ('meridian','demo-review-55','demo-alex','alex-meridian','ENQ-10055','enquiries.review',true,false,'2000-01-01+00','9999-01-01+00'),
+ ('meridian','demo-review-56','demo-alex','alex-meridian','ENQ-10056','enquiries.review',true,false,'2000-01-01+00','9999-01-01+00'),
+ ('meridian','demo-review-57','demo-alex','alex-meridian','ENQ-10057','enquiries.review',true,false,'2000-01-01+00','9999-01-01+00'),
+ ('northline','demo-review-6','demo-blair','blair-northline','ENQ-10006','enquiries.review',true,false,'2000-01-01+00','9999-01-01+00');
+ UPDATE softteros_access.organization_authority_fences SET revision=revision+1 WHERE organization_id IN ('meridian','northline')`)
+	if err != nil || reviewTx.Commit(ctx) != nil {
+		return fail
+	}
+	if admin.Close(ctx) != nil {
+		return fail
+	}
+	fmt.Println("Synthetic fixtures created: 63 enquiries; four explicit seeded review grants")
 	return nil
 }
 
