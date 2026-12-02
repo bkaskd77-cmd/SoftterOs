@@ -77,7 +77,11 @@ func run() error {
 	if err != nil {
 		return demo.ErrConfiguration
 	}
-	handler, err := demo.NewHTTPHandler(sessions, reader, creator, reviewer, c.StaticDir, func(category, id string) { log.Printf("demo category=%s request=%s", category, id) })
+	assigned, err := enquirypg.NewAssignedReader(db, sessions)
+	if err != nil {
+		return demo.ErrConfiguration
+	}
+	handler, err := demo.NewHTTPHandler(sessions, reader, creator, reviewer, assigned, c.StaticDir, func(category, id string) { log.Printf("demo category=%s request=%s", category, id) })
 	if err != nil {
 		return err
 	}

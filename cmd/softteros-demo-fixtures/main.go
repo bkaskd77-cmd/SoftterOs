@@ -230,7 +230,8 @@ func run() error {
 		}
 	}
 	_, err = reviewTx.Exec(ctx, `INSERT INTO softteros_access.membership_enquiry_capabilities VALUES
- ('meridian','alex-meridian','enquiries.review'),('northline','blair-northline','enquiries.review');
+ ('meridian','alex-meridian','enquiries.review'),('northline','blair-northline','enquiries.review'),
+ ('meridian','alex-meridian','enquiries.read');
  INSERT INTO softteros_access.enquiry_transition_grants VALUES
  ('meridian','demo-review-55','demo-alex','alex-meridian','ENQ-10055','enquiries.review',true,false,'2000-01-01+00','9999-01-01+00'),
  ('meridian','demo-review-56','demo-alex','alex-meridian','ENQ-10056','enquiries.review',true,false,'2000-01-01+00','9999-01-01+00'),

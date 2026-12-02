@@ -51,7 +51,7 @@ func creationHTTP(t *testing.T, stub CreationOperations) (*HTTPHandler, *Session
 	h, err := NewHTTPHandler(s, listFunc(func(context.Context, application.ReadRequest, application.IntakePageRequest) (application.IntakePage, error) {
 		t.Fatal("creation called intake")
 		return application.IntakePage{}, nil
-	}), stub, reviewStub{}, staticFixture(t), nil)
+	}), stub, reviewStub{}, assignedStub{}, staticFixture(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

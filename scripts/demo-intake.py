@@ -351,8 +351,15 @@ class Run:
               and reviewed["acknowledgement"]["version"] == 2, "live review failed")
         status, _, body = http("/api/enquiries/start-review-outcome", "POST", review, cookie, csrf)
         check(status == 200 and json.loads(body)["acknowledgement"] == reviewed["acknowledgement"], "live review recovery failed")
+        status, headers, body = http("/api/enquiries/assigned-summary?organization_id=meridian&membership_id=alex-meridian&enquiry_id=ENQ-10057", cookie=cookie, csrf=csrf)
+        summary = json.loads(body)
+        check(status == 200 and headers.get("Cache-Control") == "no-store" and set(summary) == {"summary", "request_id"}
+              and summary["summary"] == {"enquiry_id": "ENQ-10057", "state": "Under review", "version": 2, "destination": "Kyoto",
+                  "traveller_count": 2, "travel_start": None, "travel_end": None}, "live assigned summary failed")
+        status, _, body = http("/api/enquiries/assigned-summary?organization_id=meridian&membership_id=alex-denied&enquiry_id=ENQ-10057", cookie=cookie, csrf=csrf)
+        check(status == 404 and json.loads(body)["error"]["code"] == "enquiry_unavailable" and set(json.loads(body)) == {"error", "request_id"}, "live assigned denial failed")
         write_json(self.evidence / "http-smoke.json", {"static_export": "PASS", "bootstrap": "PASS", "intake": "PASS", "denial": "PASS", "forbidden_routes": "PASS",
-            "creation": "PASS", "recovery": "PASS", "review": "PASS", "review_recovery": "PASS", "independent_permissions": "PASS", "browser": "UNVERIFIED"})
+            "creation": "PASS", "recovery": "PASS", "review": "PASS", "review_recovery": "PASS", "assigned_summary": "PASS", "assigned_denial": "PASS", "independent_permissions": "PASS", "browser": "UNVERIFIED"})
         print("PASS real loopback HTTP smoke (no browser)", flush=True)
 
     def stop_http(self):

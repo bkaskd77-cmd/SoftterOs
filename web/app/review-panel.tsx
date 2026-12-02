@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Scope, Session } from "../lib/intake";
 import { createReviewController, decodeTarget, type JournalStorage, type ReviewState, type Target } from "../lib/review";
+import type { SummaryTarget } from "../lib/assigned-summary";
 
 const initial:ReviewState={operation:null,acknowledgement:null,problem:null,message:"",busy:false};
 
@@ -33,7 +34,7 @@ export function useReviewWorkspace(session:Session|null,scope:Scope|null){
   };
 }
 
-export default function ReviewPanel({review}:{review:ReturnType<typeof useReviewWorkspace>}){
+export default function ReviewPanel({review,onOpenSummary}:{review:ReturnType<typeof useReviewWorkspace>;onOpenSummary:(target:SummaryTarget,source:HTMLButtonElement)=>void}){
   const focus=useRef<HTMLButtonElement>(null);
   useEffect(()=>{if(review.selected)focus.current?.focus();},[review.selected]);
   const {view,selected}=review,op=view.operation,confirmed=op?.status==="confirmed";
@@ -51,6 +52,7 @@ export default function ReviewPanel({review}:{review:ReturnType<typeof useReview
       <p>{view.message||"The original review target, version and request key are retained. Checking never starts review again."}</p>
       <p>Original enquiry: <strong>{op.command.enquiry_id}</strong> · expected version {op.command.expected_version}</p><p className="operation-key">Original request: {op.command.request_key}</p>
       {view.acknowledgement&&<p>Historical result: Under review · version 2 · {view.acknowledgement.at}. This is not a statement of current state.</p>}
+      {confirmed&&view.acknowledgement&&<button type="button" disabled={!review.ready} onClick={event=>onOpenSummary({owner:op.owner,organization_id:op.command.organization_id,membership_id:op.command.membership_id,enquiry_id:view.acknowledgement!.enquiry_id},event.currentTarget)}>Open assigned summary</button>}
       {op.status!=="failed"&&<button type="button" onClick={review.check} disabled={!review.ready||view.busy}>Check review outcome</button>}
       {(confirmed||op.status==="failed")&&<button type="button" onClick={review.clear} disabled={view.busy||!!view.problem}>Clear resolved review</button>}
       {confirmed&&<p>Refresh intake separately. A disappearing row is not proof of your review, and a denied or failed refresh does not undo this confirmation.</p>}

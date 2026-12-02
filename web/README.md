@@ -2,7 +2,8 @@
 
 This opt-in demonstration connects the Next.js/TypeScript static export to the
 existing Go `IntakeReader.ListIntake`, `FirstCreator.Create` and read-only
-`FirstCreator.Recover`, `ReviewStarter.StartReview` and `ReviewStarter.Recover`
+`FirstCreator.Recover`, `ReviewStarter.StartReview`, `ReviewStarter.Recover` and
+the current authorized `AssignedReader.GetEnquiry`
 operations. It is not production identity,
 permission administration, hosting, or a connection to real customer data.
 The standalone `design/prototypes/enquiries.html` remains unchanged.
@@ -16,9 +17,9 @@ Go dependency change, external font, image download or Next.js runtime server
 is needed. The output is static HTML/CSS/JS; Go serves only that bounded export.
 
 From `web`, the automation runs `npm ci --ignore-scripts`, `npm run build`,
-`npm run typecheck`, and `node --test lib/intake.test.ts lib/creation.test.ts lib/review.test.ts`,
+`npm run typecheck`, and `node --test lib/intake.test.ts lib/creation.test.ts lib/review.test.ts lib/assigned-summary.test.ts`,
 with Next.js telemetry disabled. The existing `npm test` remains the intake-only
-test command; the explicit three-file command includes both journals. Build first
+test command; the explicit four-file command includes both journals and the memory-only summary controller. Build first
 on a fresh checkout: Next generates the route type declarations referenced by
 `next-env.d.ts`. Generated assets, dependencies and incremental state are ignored
 only inside `web`; they are never checkpoint files. Node's built-in test runner
@@ -156,7 +157,7 @@ Startup checks actual session/current user, nonprivileged attributes, absent
 role memberships and the marked database identity. Existing RLS and permissions
 are unchanged; the existing runtime role has bounded write privileges but this
 HTTP application now exposes only intake reading, manual creation and read-only
-creation recovery, start-review and review-outcome recovery. It introduces no new database privilege or policy.
+creation recovery, start-review, review-outcome recovery and assigned-summary reading. It introduces no new database privilege or policy.
 
 `softteros-demo-fixtures` is a separate executable, not an HTTP handler. It checks
 the marked, empty target and absence of other clients, provisions new authority
@@ -174,7 +175,8 @@ expired and empty controls. After seeding, the separate offline fixture process
 explicitly grants `enquiries.review` to `alex-meridian` and `blair-northline` and
 four exact grants: Alex for Meridian `ENQ-10055`, `ENQ-10056`, `ENQ-10057`; Blair
 for Northline `ENQ-10006`. It acquires exclusive actor then organization fences
-before these authority writes. No runtime request provisions a grant. Seed creation and
+before these authority writes. The offline fixture separately gives `enquiries.read`
+to `alex-meridian`; Blair remains a review-without-read control. No runtime request provisions a grant. Seed creation and
 intake never implicitly grant review or assigned-read authority.
 
 New isolated `capture` and `capture-other` organizations exercise creation without
@@ -280,7 +282,7 @@ Database scoped-key uniqueness still applies, and no automatic mutation retry ex
 
 The form remains available independently of intake access. No automatic intake
 refresh is coupled to creation success; the separate Refresh control performs only
-an intake read. Assigned-summary access remains unexposed.
+an intake read. Assigned-summary access is an independent explicit read described below.
 
 ## Explicit start-review and outcome checking
 
@@ -355,7 +357,7 @@ injects it into both review methods; reconfiguration retains it. No handler key
 fallback exists. Runtime database privileges, schema, backend policy, fingerprint
 encoding and transaction infrastructure are unchanged. Newly created enquiries
 get no review grant, and reviewing grants no `enquiries.read` access. There is
-no HTTP grant administration, assigned-summary or qualification integration.
+no HTTP grant administration or qualification integration.
 
 Focused integration tests use real restricted login plus separately privileged,
 fenced test fixtures/observations. Controlled review HTTP-response loss holds a
@@ -365,6 +367,81 @@ facts, closes that connection and recovers without writes. This is local HTTP
 delivery-loss coverage, not browser verification or new PostgreSQL COMMIT-fault
 certification. Synthetic attestation and simulated unit completion outcomes
 remain explicitly distinct from real production identity/transport behavior.
+
+## Explicit assigned-enquiry summary
+
+`GET /api/enquiries/assigned-summary` accepts exactly `organization_id`,
+`membership_id` and `enquiry_id` query selectors. The query is at most 1024 bytes;
+missing, duplicate (including encoded duplicates), unknown or malformed fields
+and request bodies are rejected. No actor, grant, permission, assignee or receipt
+claims are accepted. Existing session, Host, demo-header and CSRF protections
+apply. A GET without Origin requires `Sec-Fetch-Site: same-origin`; a supplied
+Origin must exactly match the configured loopback origin.
+
+The handler directly calls `AssignedReader.GetEnquiry` using the existing
+`Sessions.CurrentEnquiryRead` identity adapter and restricted database login.
+Current independent `enquiries.read`, valid actor membership, owning organization,
+exact current assignee and `Under review`/2 or `Qualified`/3 are checked by that
+reader. Its actor-then-organization fences, shared enquiry lock and final expiry
+gate remain unchanged. Reading requires neither intake nor review permission.
+Review acknowledgement possession is never read authorization.
+
+Success is HTTP 200 with only `summary` and a fresh `request_id`. The seven
+summary fields are `enquiry_id`, `state`, `version`, `destination`,
+`traveller_count`, `travel_start` and `travel_end`. Absent dates are both null;
+present historical or future calendar dates remain YYYY-MM-DD strings without
+timezone conversion. Contacts, identities, history, grants, receipts and
+fingerprints are excluded. No result is released before successful transaction
+completion or after observed session expiry.
+
+| Outcome | HTTP / code |
+| --- | --- |
+| Invalid selectors/body | 400 `invalid_request` |
+| Missing/expired session | 401 `session_required` |
+| Host, Origin or request-token protection failure | 403 `request_rejected` |
+| Missing/inaccessible enquiry or denied current business read | 404 `enquiry_unavailable` |
+| Operational, cancellation, cleanup or completion failure | 503 `enquiry_read_failed` |
+| Unsupported method | 405 `method_not_allowed` |
+
+Every error contains only `error.code` and `request_id`, never a partial view;
+operational failure takes precedence over a wrapped denial. Responses remain
+no-store and internal diagnostics retain safe categories/correlation only.
+
+Open assigned summary appears beside an actual validated review/recovery
+acknowledgement. Its original owner/scope/enquiry selects a fresh read; there is
+no assigned listing, search, automatic opening, polling or retry. A confirmed
+journal status restored without an acknowledgement does not fabricate one;
+the existing explicit review-outcome check can recover the historical result.
+The inline panel has loading, ready, unavailable, session-required and failure
+states, with explicit Refresh and Close. It is independent of intake success.
+
+Summaries exist only in memory. Refresh first clears the old fields; any failure
+leaves no stale/partial summary. Close, target/scope/identity/session changes and
+observed access loss clear displayed data. Cancellation plus generation and
+context/target checks prevents late responses from populating another view,
+even if cancellation is ignored. A summary 401 invalidates the page session and
+clears intake; it does not change any saved mutation outcome. Keyboard controls
+retain visible focus, Close returns focus when its opener still exists, and
+Escape closes the inline panel. Browser behavior remains unverified.
+
+The client checks exact JSON media type with only optional UTF-8 charset,
+primitive fields, identifier/target agreement, supported state/version pairs,
+destination/count bounds and paired calendar dates. It reads at most 8192 UTF-8
+response bytes while streaming, regardless of Content-Length, with a 35-second
+deadline and no automatic retries. Neither journal is read, written or cleared by
+the summary controller. Summary denial/failure never retracts a historical
+acknowledgement or triggers creation/review again. A displayed summary is current
+at its completed read; refresh checks authority again, not continuous revocation
+delivery or production authentication.
+
+New HTTP/PostgreSQL groups run through the isolated demo harness with actual
+restricted runtime login and separate privileged synthetic fixture setup. Existing
+assigned-reader authority/row-ordering/expiry/error tests belong to
+`scripts/test-postgres-go.py` (optionally `--race`), not the demo environment.
+Their skipped groups are not fresh passes. Reuse unchanged evidence explicitly;
+do not reopen the unexplained historical assigned-read incident merely to obtain
+a green result. No schema, driver, identity provider or new business mutation is
+introduced by this panel.
 
 Initialization and startup are inside interruption cleanup protection. The
 unchanged lifecycle helper records and verifies the exact PostgreSQL launch,
@@ -398,8 +475,7 @@ separately from browser access. Current successful checks neither explain it nor
 establish production readiness. Unit completion-error coverage is simulated;
 this milestone adds no general network-fault certification.
 
-Later separately approved slices may expose assigned-summary reads
-with independent read authority. Original operation identity, payload and request
+Original operation identity, payload and request
 key must survive uncertainty; absent/unconfirmed receipts never permit replay.
 Production identity, entitlement administration, key management, real data and
 deployment remain deferred.

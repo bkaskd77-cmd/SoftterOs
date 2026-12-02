@@ -63,7 +63,7 @@ func TestDemoHTTPProjectionAndTrustedRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 		return application.IntakePage{Items: []application.IntakeSummary{{EnquiryID: "ENQ-00002", State: enquiries.StateNew, Version: 1, Destination: "Tromsø", TravellerCount: 2, TravelStart: "0001-01-01", TravelEnd: "2025-06-08"}}, NextAfterEnquiryID: "ENQ-00002"}, nil
-	}), creationStub{}, reviewStub{}, staticFixture(t), nil)
+	}), creationStub{}, reviewStub{}, assignedStub{}, staticFixture(t), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestDemoHTTPRejectsUntrustedInput(t *testing.T) {
 	h, _ := NewHTTPHandler(s, listFunc(func(context.Context, application.ReadRequest, application.IntakePageRequest) (application.IntakePage, error) {
 		calls++
 		return application.IntakePage{}, nil
-	}), creationStub{}, reviewStub{}, staticFixture(t), nil)
+	}), creationStub{}, reviewStub{}, assignedStub{}, staticFixture(t), nil)
 	base := "/api/enquiries/intake?organization_id=org-a&membership_id=member-a"
 	for name, change := range map[string]func(*http.Request){
 		"foreign host":   func(r *http.Request) { r.Host = "attacker.test:8080" },
@@ -154,7 +154,7 @@ func TestDemoHTTPErrorsNeverReturnPartialPage(t *testing.T) {
 			var diagnostic string
 			h, _ := NewHTTPHandler(s, listFunc(func(context.Context, application.ReadRequest, application.IntakePageRequest) (application.IntakePage, error) {
 				return application.IntakePage{Items: []application.IntakeSummary{{Destination: "private partial result"}}, NextAfterEnquiryID: "secret-cursor"}, fixture.err
-			}), creationStub{}, reviewStub{}, staticFixture(t), func(category, id string) { diagnostic = category + id })
+			}), creationStub{}, reviewStub{}, assignedStub{}, staticFixture(t), func(category, id string) { diagnostic = category + id })
 			w := request(h, "GET", "/api/enquiries/intake?organization_id=org-a&membership_id=member-a", "", token, v.csrf)
 			if w.Code != fixture.status || strings.Contains(w.Body.String()+diagnostic, "private") || strings.Contains(w.Body.String(), "cursor") || strings.Contains(w.Body.String(), "items") {
 				t.Fatal("failed operation exposed result/diagnostic")
@@ -170,7 +170,7 @@ func TestDemoHTTPEmptyAndStaticBoundaries(t *testing.T) {
 	dir := staticFixture(t)
 	h, _ := NewHTTPHandler(s, listFunc(func(context.Context, application.ReadRequest, application.IntakePageRequest) (application.IntakePage, error) {
 		return application.IntakePage{}, nil
-	}), creationStub{}, reviewStub{}, dir, nil)
+	}), creationStub{}, reviewStub{}, assignedStub{}, dir, nil)
 	w := request(h, "GET", "/api/enquiries/intake?organization_id=org-a&membership_id=member-a", "", token, v.csrf)
 	if w.Code != 200 || w.Body.String() != `{"items":[],"next_after_enquiry_id":null}` {
 		t.Fatal("authorized empty page was not success")
@@ -188,7 +188,7 @@ func TestDemoHTTPEmptyAndStaticBoundaries(t *testing.T) {
 	}
 	if _, err := NewHTTPHandler(s, listFunc(func(context.Context, application.ReadRequest, application.IntakePageRequest) (application.IntakePage, error) {
 		return application.IntakePage{}, nil
-	}), creationStub{}, reviewStub{}, dir, nil); err == nil {
+	}), creationStub{}, reviewStub{}, assignedStub{}, dir, nil); err == nil {
 		t.Fatal("symlink export accepted")
 	}
 }

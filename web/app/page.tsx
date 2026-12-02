@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createQueueController, loadSession, type QueueState, type Session } from "../lib/intake";
 import CreationForm from "./creation-form";
 import ReviewPanel, { useReviewWorkspace } from "./review-panel";
+import AssignedSummary, { useAssignedSummary } from "./assigned-summary";
 
 export default function Intake() {
   const [session, setSession] = useState<Session | null>(null);
@@ -15,6 +16,8 @@ export default function Intake() {
   const controller = useRef<ReturnType<typeof createQueueController> | null>(null);
   const bootstrapAttempt = useRef<Promise<Session> | null>(null);
   const review = useReviewWorkspace(queue.status === "session" ? null : session, session ? session.scopes[scopeIndex] : null);
+  const sessionRequired = useCallback(() => { controller.current?.clear(); setSession(null); setSessionState("unavailable"); }, []);
+  const assigned = useAssignedSummary(queue.status === "session" ? null : session, session ? session.scopes[scopeIndex] : null, sessionRequired);
 
   useEffect(() => {
     // Strict-mode effect replay must not spend a one-use bootstrap token twice.
@@ -65,7 +68,8 @@ export default function Intake() {
       <main><div className="page-heading"><div><div className="eyebrow">Operations / Enquiries</div><h1>Enquiries</h1><p>A clear starting point for every journey.</p></div></div>
         <div className="demo-notice"><strong>Local synthetic-data demo</strong><span>Connected to a disposable PostgreSQL database. Creation and intake have separate permissions; this is not production authentication.</span></div>
         <CreationForm session={queue.status === "session" ? null : session} scope={session ? session.scopes[scopeIndex] : null}/>
-        <ReviewPanel review={review}/>
+        <ReviewPanel review={review} onOpenSummary={assigned.open}/>
+        <AssignedSummary workspace={assigned}/>
         <section className="queue" aria-labelledby="intake-heading"><div className="queue-title"><div><h2 id="intake-heading">Intake <span className="pill">New · unassigned</span></h2><p>Enquiries awaiting their first review.</p><details className="intake-help"><summary>How this demo intake works</summary><p>Each page is a fresh database snapshot, ordered by enquiry ID rather than creation time. Another reviewer can claim a displayed item. Refresh restarts browsing, including new IDs before your current cursor.</p><p>Intake access does not grant creation, review or assigned-summary access. No grants are created by this screen.</p></details></div><button onClick={firstPage} disabled={disabled}>↻ Refresh</button></div>
           <div className="queue-toolbar"><span>Enquiry ID · ascending</span><div className="queue-options"><label>Per page <select aria-label="Items per page" value={limit} disabled={!session} onChange={event => changeLimit(Number(event.target.value))}>{[25, 50, 100].map(value => <option key={value}>{value}</option>)}</select></label>{paging("above rows")}</div></div>
           <div aria-busy={loading} aria-live="polite">
